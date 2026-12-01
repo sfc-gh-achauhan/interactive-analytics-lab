@@ -1,0 +1,8 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+snowflake.log
+.env*
+.DS_Store
+__pycache__/

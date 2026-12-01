@@ -1,0 +1,40 @@
+# PayFlow · Interactive Analytics Demo (Snowflake App Runtime)
+
+A customer-facing **merchant portal** for a fictional payments platform, served
+from the same 100M-row table on three engines so the only variable is the warehouse:
+
+| Engine | Warehouse | Table |
+|---|---|---|
+| Standard | `IA_LAB_STD_WH` (standard XS, 1 cr/hr) | `TRANSACTIONS` |
+| Interactive · zero-copy | `IA_LAB_IWH` (interactive XS, 0.6 cr/hr) | `TRANSACTIONS` (same table) |
+| Interactive · table | `IA_LAB_IWH` | `TRANSACTIONS_IT` (interactive table) |
+
+Pages
+- **/** Merchant portal — 5 parallel dashboard queries, per-panel latency, engine switch.
+- **/race** Concurrency race — N simulated users per engine, live p95 + QPS, credits per 1M queries.
+- **/how** Under the hood — live warehouse config, the 4 setup statements, the 5 s fallback demo, QUERY_HISTORY latency split (compile vs exec).
+
+## Prerequisites
+Lab objects from `../BUILD.md` (Setup + Exercise 3 for `TRANSACTIONS_IT`).
+The app hides the interactive-table engine if `TRANSACTIONS_IT` does not exist.
+
+## Run locally
+```bash
+npm install
+SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 npm run dev
+```
+
+## Deploy (Snowflake App Runtime)
+```bash
+snow app deploy --connection <your-connection>     # ~3-5 min; prints the URL
+snow app open   --connection <your-connection>
+snow app teardown --force --connection <your-connection>   # when done
+```
+`app.yml` (manifest v2) deploys `IA_LAB.PAYFLOW.PAYFLOW_INTERACTIVE_DEMO` with `IA_LAB_STD_WH` as the
+query warehouse; queries pick their warehouse per statement (`QUERY_WAREHOUSE_NAME`).
+
+Env knobs (set in `app.yml` → `run.env`): `SNOWFLAKE_DISABLE_RESULT_CACHE=1` (measure the engine, not the
+result cache), `SNOWFLAKE_POOL_MAX` (connections; must be ≥ race users × engines), `RACE_MAX_USERS`,
+and `IA_LAB_DB / IA_LAB_SCHEMA / IA_LAB_STD_WH / IA_LAB_IWH` to point at differently named objects.
+
+Template notes for builders live in `AGENTS.md`.

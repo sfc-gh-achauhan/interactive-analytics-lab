@@ -1,0 +1,37 @@
+version: 2
+
+name: PAYFLOW_INTERACTIVE_DEMO
+database: IA_LAB
+schema: PAYFLOW
+query_warehouse: IA_LAB_STD_WH
+
+label: "PayFlow · Interactive Analytics Demo"
+description: "Customer-facing merchant portal served from Snowflake interactive warehouses: standard vs interactive, zero-copy, concurrency race, fallback."
+icon: "public/icon.svg"
+
+ignore:
+  - node_modules
+  - .env*
+  - __pycache__
+  - "*.pyc"
+  - .next
+  - .git
+  - snowflake.log
+
+install:
+  commands:
+    - ["npm", "ci", "--include=dev"]
+
+build:
+  commands:
+    - ["npm", "run", "build"]
+    - ["cp", "-r", ".next/static", ".next/standalone/.next/static"]
+    - ["cp", "-r", "public", ".next/standalone/public"]
+    - ["rm", "-rf", "node_modules"]
+
+run:
+  command: ["node", ".next/standalone/server.js"]
+  env:
+    SNOWFLAKE_DISABLE_RESULT_CACHE: "1"
+    SNOWFLAKE_POOL_MAX: "100"
+    RACE_MAX_USERS: "32"
