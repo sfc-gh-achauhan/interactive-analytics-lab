@@ -1,7 +1,7 @@
 # PayFlow · Interactive Analytics Demo (Snowflake App Runtime)
 
 A customer-facing **merchant portal** for a fictional payments platform, served
-from the same 100M-row table on three engines so the only variable is the warehouse:
+from the same transactions table (50M rows at the lab default) on three engines so the only variable is the warehouse:
 
 | Engine | Warehouse | Table |
 |---|---|---|
@@ -18,17 +18,22 @@ Pages
 Lab objects from `../BUILD.md` (Setup + Exercise 3 for `TRANSACTIONS_IT`).
 The app hides the interactive-table engine if `TRANSACTIONS_IT` does not exist.
 
-## Run locally
+Step-by-step start/stop for both options (with prerequisites and cost notes) is in the
+[root README](../README.md#run-the-payflow-demo-app-optional). Quick reference:
+
+## Run locally (Node.js 20+)
 ```bash
-npm install
-SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 npm run dev
+npm install                                        # first time only
+SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 npm run dev -- -p 3077
+# open http://localhost:3077 ; stop with Ctrl+C (or: lsof -ti :3077 | xargs kill)
 ```
 
 ## Deploy (Snowflake App Runtime)
 ```bash
 snow app deploy --connection <your-connection>     # ~3-5 min; prints the URL
 snow app open   --connection <your-connection>
-snow app teardown --force --connection <your-connection>   # when done
+snow app events --connection <your-connection>     # live logs
+snow app teardown --force --connection <your-connection>   # when done, before dropping IA_LAB
 ```
 `app.yml` (manifest v2) deploys `IA_LAB.PAYFLOW.PAYFLOW_INTERACTIVE_DEMO` with `IA_LAB_STD_WH` as the
 query warehouse; queries pick their warehouse per statement (`QUERY_WAREHOUSE_NAME`).

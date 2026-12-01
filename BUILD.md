@@ -581,7 +581,7 @@ Built-in skills you can try on any query. These are prompts for the user, not bl
 The customer demo: a merchant portal with a live engine switch, a concurrency race (standard vs interactive, live p95 + QPS + credits per 1M queries), and an "under the hood" page with the fallback demo. It needs Exercise 3 done (for `TRANSACTIONS_IT`) and App Runtime available in the account.
 
 ```bash
-git clone <LAB_REPO_URL> interactive-analytics-lab     # repo link: see the Lab Friday Slack post
+git clone https://github.com/sfc-gh-achauhan/interactive-analytics-lab.git
 cd interactive-analytics-lab/app
 snow app deploy --connection <your-demo-connection>   # prints the app URL (~3-5 min)
 # when done:
@@ -589,6 +589,8 @@ snow app teardown --force --connection <your-demo-connection>
 ```
 
 The app deploys to `IA_LAB.PAYFLOW.PAYFLOW_INTERACTIVE_DEMO` using `IA_LAB_STD_WH` as its query warehouse. Each query picks its own warehouse.
+
+No App Runtime in your account, or want to iterate locally? Run it on your laptop instead (Node.js 20+), from `app/`: `npm install`, then `SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-demo-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 npm run dev -- -p 3077` and open http://localhost:3077 (Ctrl+C to stop). Full start/stop steps are in the repo `README.md`.
 
 ---
 
