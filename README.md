@@ -43,7 +43,7 @@ Open **http://localhost:3077**. (Without `-- -p 3077` it uses http://localhost:3
 |---|---|
 | `SNOWFLAKE_DEFAULT_CONNECTION_NAME` | Which connection from `~/.snowflake/connections.toml` / `config.toml` the app uses |
 | `SNOWFLAKE_DISABLE_RESULT_CACHE=1` | Every query really runs, so the timings measure the engine, not the result cache |
-| `SNOWFLAKE_POOL_MAX=280` | Enough connections for the race page (up to 128 users × 2 engines side by side) |
+| `SNOWFLAKE_POOL_MAX=280` | Enough connections for the race page (up to 64 users × 2 engines side by side, with headroom) |
 | `SNOWFLAKE_SDK_QUIET=1` | Turns off per-query SDK logging, which costs real CPU at hundreds of q/s |
 | `RACE_THREADS` (optional, default 2) | Worker threads the race spreads its simulated users over, each with its own connection pool. Match the CPU count (App Runtime containers have 2; check `/api/runtime?probe=1`). `0` runs in-process |
 

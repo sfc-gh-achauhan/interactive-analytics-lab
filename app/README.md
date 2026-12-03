@@ -39,7 +39,7 @@ snow app teardown --force --connection <your-connection>   # when done, before d
 query warehouse; queries pick their warehouse per statement (`QUERY_WAREHOUSE_NAME`).
 
 Env knobs (set in `app.yml` → top-level `environment_variables:`; App Runtime ignores a `run.env` block): `SNOWFLAKE_DISABLE_RESULT_CACHE=1` (measure the engine, not the
-result cache), `SNOWFLAKE_POOL_MAX` (connections; must be ≥ race users × engines), `RACE_MAX_USERS` (default 128), `RACE_MAX_SECONDS` (default 120), `RACE_THREADS` (race worker threads, default 2; `GET /api/runtime?probe=1` shows the container's real cores), `SNOWFLAKE_SDK_QUIET`,
+result cache), `SNOWFLAKE_POOL_MAX` (connections; must be ≥ race users × engines), `RACE_MAX_USERS` (default 64), `RACE_MAX_SECONDS` (default 120), `RACE_THREADS` (race worker threads, default 2; `GET /api/runtime?probe=1` shows the container's real cores), `SNOWFLAKE_SDK_QUIET`,
 and `IA_LAB_DB / IA_LAB_SCHEMA / IA_LAB_STD_WH / IA_LAB_IWH` to point at differently named objects.
 
 Template notes for builders live in `AGENTS.md`.

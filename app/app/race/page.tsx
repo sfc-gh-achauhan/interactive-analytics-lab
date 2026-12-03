@@ -20,9 +20,9 @@ type ServerStat = { queries: number; p50: number; p95: number; compileP50: numbe
 export default function RacePage() {
   const meta = useQuery({ queryKey: ["meta"], queryFn: async () => (await fetch("/api/meta")).json() as Promise<Meta> })
   const engines = meta.data?.engines ?? []
-  const [users, setUsers] = useState(32)
+  const [users, setUsers] = useState(4)
   const [seconds, setSeconds] = useState(30)
-  const [mode, setMode] = useState<"sequential" | "parallel">("sequential")
+  const [mode, setMode] = useState<"sequential" | "parallel">("parallel")
   const [picked, setPicked] = useState<string[]>(["std", "iwh"])
   const [running, setRunning] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
@@ -104,7 +104,7 @@ export default function RacePage() {
 
       <Card className="p-4">
         <div className="flex flex-wrap items-end gap-6">
-          <Picker label="Concurrent users per engine" options={[8, 16, 32, 64, 128]} value={users} onChange={setUsers} />
+          <Picker label="Concurrent users per engine" options={[4, 8, 16, 32, 64]} value={users} onChange={setUsers} />
           <Picker label="Duration per engine (s)" options={[15, 30, 60, 120]} value={seconds} onChange={setSeconds} />
           <div className="space-y-1.5">
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Mode</p>
@@ -143,6 +143,11 @@ export default function RacePage() {
 
       {status && <Card className="border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">{status}</Card>}
       {error && <Card className="border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Last error: {error}</Card>}
+      {users >= 32 && (
+        <Card className="border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+          Throughput mode: at {users} users the app itself becomes a bottleneck, so its latency includes client wait. Compare queries/sec here, and use “Inside Snowflake” for latency.
+        </Card>
+      )}
       {mode === "parallel" && picked.includes("iwh") && picked.includes("iwh_it") && (
         <Card className="border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
           Both interactive engines run on the same warehouse ({active[1]?.warehouse}), so racing them together splits its capacity. Race each against Standard separately for a fair number.

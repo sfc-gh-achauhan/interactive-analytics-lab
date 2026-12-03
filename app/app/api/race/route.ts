@@ -23,7 +23,7 @@ import { runLoad, warmup, type Batch, type Job } from "@/lib/race-load"
 export const dynamic = "force-dynamic"
 export const maxDuration = 600
 
-const MAX_USERS = Number(process.env.RACE_MAX_USERS ?? 128)
+const MAX_USERS = Number(process.env.RACE_MAX_USERS ?? 64)
 const MAX_SECONDS = Number(process.env.RACE_MAX_SECONDS ?? 120)
 const THREADS = Math.max(0, Math.min(8, Number(process.env.RACE_THREADS ?? 2)))
 
@@ -109,7 +109,7 @@ async function serverStats(id: EngineId, startMs: number, endMs: number) {
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}))
-  const users = Math.min(MAX_USERS, Math.max(1, Number(body.users) || 32))
+  const users = Math.min(MAX_USERS, Math.max(1, Number(body.users) || 4))
   const seconds = Math.min(MAX_SECONDS, Math.max(5, Number(body.seconds) || 30))
   const engines: EngineId[] = (Array.isArray(body.engines) ? body.engines : ["std", "iwh"]).filter(isEngineId).slice(0, 3)
   const sequential = body.mode !== "parallel"
