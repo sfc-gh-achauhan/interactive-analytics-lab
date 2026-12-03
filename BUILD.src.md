@@ -162,10 +162,8 @@ Every panel of the merchant portal is `WHERE MERCHANT_ID = ? AND TXN_DATE BETWEE
 USE ROLE ACCOUNTADMIN; USE SCHEMA IA_LAB.PAYFLOW;
 ALTER SESSION SET USE_CACHED_RESULT = FALSE;      -- measure the engine, not the result cache
 USE WAREHOUSE IA_LAB_STD_WH;
-ALTER SESSION SET QUERY_TAG = 'IA_LAB:1_standard_wh';
 SET (TXN_TABLE, MERCHANT_TABLE) = ('TRANSACTIONS', 'MERCHANTS');
---@@DASHBOARD@@
-ALTER SESSION UNSET QUERY_TAG;
+--@@DASHBOARD:1_standard_wh@@
 ```
 
 ## Exercise 2 — Same SQL, same table, interactive warehouse (zero-copy)
@@ -177,10 +175,8 @@ No copy and no new table: just a different warehouse.
 USE ROLE ACCOUNTADMIN; USE SCHEMA IA_LAB.PAYFLOW;
 ALTER SESSION SET USE_CACHED_RESULT = FALSE;
 USE WAREHOUSE IA_LAB_IWH;
-ALTER SESSION SET QUERY_TAG = 'IA_LAB:2_interactive_wh_zero_copy';
 SET (TXN_TABLE, MERCHANT_TABLE) = ('TRANSACTIONS', 'MERCHANTS');
---@@DASHBOARD@@
-ALTER SESSION UNSET QUERY_TAG;
+--@@DASHBOARD:2_interactive_wh_zero_copy@@
 ```
 
 Then compare (run this after any exercise):
@@ -188,14 +184,15 @@ Then compare (run this after any exercise):
 <!-- block: compare -->
 ```sql
 USE ROLE ACCOUNTADMIN; USE SCHEMA IA_LAB.PAYFLOW;
-SELECT SPLIT_PART(QUERY_TAG, ':', 2) AS RUN, WAREHOUSE_TYPE, COUNT(*) AS QUERIES,
+SELECT REGEXP_SUBSTR(QUERY_TEXT, 'IA_LAB:(\\w+)', 1, 1, 'e') AS RUN, WAREHOUSE_TYPE, COUNT(*) AS QUERIES,
        MEDIAN(TOTAL_ELAPSED_TIME) AS P50_MS,
        ROUND(APPROX_PERCENTILE(TOTAL_ELAPSED_TIME, 0.95)) AS P95_MS,
        MEDIAN(COMPILATION_TIME) AS COMPILE_P50_MS,
        MEDIAN(EXECUTION_TIME) AS EXEC_P50_MS
 FROM TABLE(IA_LAB.INFORMATION_SCHEMA.QUERY_HISTORY(
        END_TIME_RANGE_START => DATEADD(hour, -4, CURRENT_TIMESTAMP()), RESULT_LIMIT => 10000))
-WHERE QUERY_TAG LIKE 'IA_LAB:%' AND QUERY_TYPE = 'SELECT' AND EXECUTION_STATUS = 'SUCCESS'
+WHERE QUERY_TEXT LIKE '%''IA_LAB:%' AND QUERY_TEXT NOT ILIKE '%QUERY_HISTORY%'   -- skip this query itself
+  AND QUERY_TYPE = 'SELECT' AND EXECUTION_STATUS = 'SUCCESS'
 GROUP BY 1, 2 ORDER BY 1;
 ```
 
@@ -219,10 +216,8 @@ USE WAREHOUSE IA_LAB_STD_WH;
 SELECT SYSTEM$WAIT(45);                           -- let the new tables warm
 ALTER SESSION SET USE_CACHED_RESULT = FALSE;
 USE WAREHOUSE IA_LAB_IWH;
-ALTER SESSION SET QUERY_TAG = 'IA_LAB:3_interactive_wh_interactive_table';
 SET (TXN_TABLE, MERCHANT_TABLE) = ('TRANSACTIONS_IT', 'MERCHANTS_IT');
---@@DASHBOARD@@
-ALTER SESSION UNSET QUERY_TAG;
+--@@DASHBOARD:3_interactive_wh_interactive_table@@
 SHOW INTERACTIVE TABLES IN SCHEMA IA_LAB.PAYFLOW;
 ```
 
@@ -296,11 +291,9 @@ ALTER WAREHOUSE IA_LAB_IWH ADD TABLES (MERCHANT_DAILY_MV);   -- base table is al
 SELECT SYSTEM$WAIT(20);
 ALTER SESSION SET USE_CACHED_RESULT = FALSE;
 USE WAREHOUSE IA_LAB_IWH;
-ALTER SESSION SET QUERY_TAG = 'IA_LAB:5_interactive_mv';
-SELECT PAYMENT_METHOD, SUM(TXNS) AS TXNS, SUM(VOLUME) AS VOLUME
+SELECT PAYMENT_METHOD, SUM(TXNS) AS TXNS, SUM(VOLUME) AS VOLUME, 'IA_LAB:5_interactive_mv' AS LAB_RUN
 FROM MERCHANT_DAILY_MV WHERE MERCHANT_ID = 42 AND TXN_DATE >= DATEADD(day, -90, CURRENT_DATE())
 GROUP BY 1 ORDER BY VOLUME DESC;
-ALTER SESSION UNSET QUERY_TAG;
 ```
 
 ---
@@ -350,13 +343,14 @@ Expect the latest hour for merchant 42 to show 500+ transactions, with `DATA_AGE
 USE ROLE ACCOUNTADMIN; USE SCHEMA IA_LAB.PAYFLOW;
 ALTER SESSION SET USE_CACHED_RESULT = FALSE;
 USE WAREHOUSE IA_LAB_IWH;
-ALTER SESSION SET QUERY_TAG = 'IA_LAB:6_fallback';
-SELECT COUNT(*) AS CUSTOMER_PAIRS
+SELECT COUNT(*) AS CUSTOMER_PAIRS, 'IA_LAB:6_fallback' AS LAB_RUN
 FROM TRANSACTIONS a JOIN TRANSACTIONS b ON a.CUSTOMER_ID = b.CUSTOMER_ID AND a.TXN_ID < b.TXN_ID;
-ALTER SESSION UNSET QUERY_TAG;
 SELECT WAREHOUSE_NAME, WAREHOUSE_TYPE, TOTAL_ELAPSED_TIME AS ELAPSED_MS, EXECUTION_STATUS
-FROM TABLE(IA_LAB.INFORMATION_SCHEMA.QUERY_HISTORY_BY_SESSION(RESULT_LIMIT => 50))
-WHERE QUERY_TAG = 'IA_LAB:6_fallback' AND QUERY_TYPE = 'SELECT';
+FROM TABLE(IA_LAB.INFORMATION_SCHEMA.QUERY_HISTORY(
+       END_TIME_RANGE_START => DATEADD(minute, -15, CURRENT_TIMESTAMP()), RESULT_LIMIT => 1000))
+WHERE QUERY_TEXT LIKE '%''IA_LAB:6_fallback''%' AND QUERY_TEXT NOT ILIKE '%QUERY_HISTORY%'
+  AND QUERY_TYPE = 'SELECT'
+ORDER BY START_TIME DESC;
 ```
 
 **What this proves:** `WAREHOUSE_NAME = IA_LAB_IWH` but `WAREHOUSE_TYPE = STANDARD`. That's the transparent retry on the fallback warehouse. It takes about 15–35 s depending on data size. Long queries don't belong in the serving tier, and the guardrail keeps them out of it.
@@ -385,7 +379,7 @@ snow app teardown --force --connection <your-demo-connection>
 
 The app deploys to `IA_LAB.PAYFLOW.PAYFLOW_INTERACTIVE_DEMO` using `IA_LAB_STD_WH` as its query warehouse. Each query picks its own warehouse.
 
-No App Runtime in your account, or want to iterate locally? Run it on your laptop instead (Node.js 20+), from `app/`: `npm install`, then `SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-demo-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 npm run dev -- -p 3077` and open http://localhost:3077 (Ctrl+C to stop). Full start/stop steps are in the repo `README.md`.
+No App Runtime in your account, or want to iterate locally? Run it on your laptop instead (Node.js 20+), from `app/`: `npm install`, then `SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-demo-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=280 SNOWFLAKE_SDK_QUIET=1 npm run dev -- -p 3077` and open http://localhost:3077 (Ctrl+C to stop). Full start/stop steps are in the repo `README.md`.
 
 ---
 
