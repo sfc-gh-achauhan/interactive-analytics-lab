@@ -33,5 +33,9 @@ run:
   command: ["node", ".next/standalone/server.js"]
   env:
     SNOWFLAKE_DISABLE_RESULT_CACHE: "1"
-    SNOWFLAKE_POOL_MAX: "100"
-    RACE_MAX_USERS: "32"
+    # Race: up to 128 users per engine (x2 engines side by side) plus headroom for the portal.
+    SNOWFLAKE_POOL_MAX: "280"
+    RACE_MAX_USERS: "128"
+    RACE_MAX_SECONDS: "120"
+    # Two log lines per query cost real CPU at hundreds of q/s.
+    SNOWFLAKE_SDK_QUIET: "1"

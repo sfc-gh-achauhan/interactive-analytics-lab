@@ -24,7 +24,7 @@ Step-by-step start/stop for both options (with prerequisites and cost notes) is 
 ## Run locally (Node.js 20+)
 ```bash
 npm install                                        # first time only
-SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 npm run dev -- -p 3077
+SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-connection> SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=280 SNOWFLAKE_SDK_QUIET=1 npm run dev -- -p 3077
 # open http://localhost:3077 ; stop with Ctrl+C (or: lsof -ti :3077 | xargs kill)
 ```
 
@@ -39,7 +39,7 @@ snow app teardown --force --connection <your-connection>   # when done, before d
 query warehouse; queries pick their warehouse per statement (`QUERY_WAREHOUSE_NAME`).
 
 Env knobs (set in `app.yml` → `run.env`): `SNOWFLAKE_DISABLE_RESULT_CACHE=1` (measure the engine, not the
-result cache), `SNOWFLAKE_POOL_MAX` (connections; must be ≥ race users × engines), `RACE_MAX_USERS`,
+result cache), `SNOWFLAKE_POOL_MAX` (connections; must be ≥ race users × engines), `RACE_MAX_USERS` (default 128), `RACE_MAX_SECONDS` (default 120), `SNOWFLAKE_SDK_QUIET`,
 and `IA_LAB_DB / IA_LAB_SCHEMA / IA_LAB_STD_WH / IA_LAB_IWH` to point at differently named objects.
 
 Template notes for builders live in `AGENTS.md`.

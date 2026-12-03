@@ -34,7 +34,7 @@ Start:
 cd interactive-analytics-lab/app
 npm install                      # first time only
 SNOWFLAKE_DEFAULT_CONNECTION_NAME=<your-connection> \
-SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=100 \
+SNOWFLAKE_DISABLE_RESULT_CACHE=1 SNOWFLAKE_POOL_MAX=280 SNOWFLAKE_SDK_QUIET=1 \
 npm run dev -- -p 3077
 ```
 Open **http://localhost:3077**. (Without `-- -p 3077` it uses http://localhost:3000.)
@@ -43,7 +43,8 @@ Open **http://localhost:3077**. (Without `-- -p 3077` it uses http://localhost:3
 |---|---|
 | `SNOWFLAKE_DEFAULT_CONNECTION_NAME` | Which connection from `~/.snowflake/connections.toml` / `config.toml` the app uses |
 | `SNOWFLAKE_DISABLE_RESULT_CACHE=1` | Every query really runs, so the timings measure the engine, not the result cache |
-| `SNOWFLAKE_POOL_MAX=100` | Enough connections for the race page (users × engines) |
+| `SNOWFLAKE_POOL_MAX=280` | Enough connections for the race page (up to 128 users × 2 engines side by side) |
+| `SNOWFLAKE_SDK_QUIET=1` | Turns off per-query SDK logging, which costs real CPU at hundreds of q/s |
 
 Stop: press **Ctrl+C** in that terminal. If it's running in the background or a closed terminal:
 ```bash
