@@ -1,5 +1,5 @@
 /**
- * POST /api/race  { users, seconds, engines: EngineId[], mode: "sequential" | "parallel" }
+ * POST /api/race  { users, seconds, engines: EngineId[], mode: "sequential" | "parallel", threads? }
  * Simulates `users` concurrent merchants hammering the portal (random merchant,
  * random 7/30/90-day window, random panel query) and streams one NDJSON line per
  * second with throughput and latency percentiles.
@@ -8,26 +8,80 @@
  *   whole client capacity. parallel: all engines at once, sharing it.
  * After the run it reads QUERY_HISTORY for the same window and reports what the
  * queries cost inside Snowflake, separate from the app's own overhead.
+ *
+ * The simulated users run on RACE_THREADS worker threads (lib/race.worker.ts), each
+ * with its own event loop and connection pool, so the client isn't capped by one
+ * JavaScript thread. Side by side, each engine gets its own thread(s). Set
+ * RACE_THREADS=0 to run in-process.
  */
+import { Worker } from "node:worker_threads"
 import { querySnowflake } from "@/lib/snowflake"
-import { ENGINES, PANELS, isEngineId, panelSql, percentile, type EngineId } from "@/lib/engines"
+import { ENGINES, isEngineId, percentile, type EngineId } from "@/lib/engines"
 import { LAB_DB } from "@/lib/constants"
+import { runLoad, warmup, type Batch, type Job } from "@/lib/race-load"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 600
 
 const MAX_USERS = Number(process.env.RACE_MAX_USERS ?? 128)
 const MAX_SECONDS = Number(process.env.RACE_MAX_SECONDS ?? 120)
-const DAYS = [7, 30, 90]
+const THREADS = Math.max(0, Math.min(8, Number(process.env.RACE_THREADS ?? 2)))
 
 interface Bucket { lat: number[]; errors: number }
 
-function randomQuery(id: EngineId) {
-  const e = ENGINES[id]
-  const panel = PANELS[Math.floor(Math.random() * PANELS.length)]
-  const merchant = 1 + Math.floor(Math.random() * 5000)
-  const days = DAYS[Math.floor(Math.random() * DAYS.length)]
-  return () => querySnowflake(panelSql(panel, e), { warehouse: e.warehouse, binds: [merchant, days] })
+// ── worker pool (kept across requests so threads and their connection pools stay warm) ──
+let pool: Worker[] | null = null
+
+function workers(): Worker[] {
+  if (pool) return pool
+  pool = Array.from({ length: THREADS }, () => {
+    const w = new Worker(new URL("../../../lib/race.worker.ts", import.meta.url))
+    w.on("error", (err) => { console.error("race worker error", err); pool = null })
+    w.on("exit", () => { pool = null })
+    w.unref()
+    return w
+  })
+  return pool
+}
+
+/** Send one message to a worker and resolve on its reply of type `until`, forwarding batches. */
+function ask(w: Worker, msg: object & { runId: string }, until: string, onBatch?: (b: Batch[]) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const done = () => { w.off("message", on); w.off("error", fail); w.off("exit", gone) }
+    const fail = (err: Error) => { done(); reject(err) }
+    const gone = (code: number) => fail(new Error(`race worker exited (${code})`))
+    const on = (m: { type: string; runId: string; batches?: Batch[]; error?: string }) => {
+      if (m.runId !== msg.runId) return
+      if (m.type === "batch") onBatch?.(m.batches ?? [])
+      else if (m.type === until) { done(); resolve() }
+      else if (m.type === "fail") fail(new Error(m.error))
+    }
+    w.on("message", on)
+    w.once("error", fail)
+    w.once("exit", gone)
+    w.postMessage(msg)
+  })
+}
+
+/** Split `n` users into `k` near-equal shares. */
+function split(n: number, k: number): number[] {
+  return Array.from({ length: k }, (_, i) => Math.floor(n / k) + (i < n % k ? 1 : 0))
+}
+
+/**
+ * Which users each thread runs. With no more engines than threads, every engine gets
+ * its own thread(s), so engines don't share an event loop. Otherwise each engine's
+ * users are spread over all threads.
+ */
+function plan(ids: EngineId[], users: number, threads: number): Job[][] {
+  const out: Job[][] = Array.from({ length: threads }, () => [])
+  if (ids.length <= threads) {
+    const per = Math.floor(threads / ids.length)
+    ids.forEach((id, i) => split(users, per).forEach((u, k) => u && out[i * per + k].push({ id, users: u })))
+  } else {
+    for (const id of ids) split(users, threads).forEach((u, k) => u && out[k].push({ id, users: u }))
+  }
+  return out.filter((jobs) => jobs.length)
 }
 
 /** Server-side latency for one engine's window, from INFORMATION_SCHEMA (near real time). */
@@ -70,10 +124,23 @@ export async function POST(req: Request) {
       for (const id of engines) all[id] = { lat: [], errors: 0 }
       let lastError: string | null = null
 
+      let threads: Worker[] = []
+      try {
+        // body.threads (0..RACE_THREADS) lets you A/B the same deploy; 0 = in-process.
+        const want = Number.isFinite(Number(body.threads)) ? Math.max(0, Math.min(THREADS, Number(body.threads))) : THREADS
+        threads = want ? workers().slice(0, want) : []
+      } catch (err) {
+        console.error("race workers unavailable, running in-process", err)
+      }
+
       const runPhase = async (ids: EngineId[]) => {
+        const runId = Math.random().toString(36).slice(2)
+        const jobs = threads.length ? plan(ids, users, threads.length) : [ids.map((id) => ({ id, users }))]
+
         // Open every connection before the clock starts so logins don't count as latency.
         send({ type: "warmup", engines: ids, users })
-        await Promise.all(ids.flatMap((id) => Array.from({ length: users }, () => randomQuery(id)().catch(() => {}))))
+        if (threads.length) await Promise.all(jobs.map((j, k) => ask(threads[k], { type: "warmup", runId, jobs: j }, "ready")))
+        else await warmup(jobs[0])
 
         const startAt = Date.now()
         const deadline = startAt + seconds * 1000
@@ -81,18 +148,11 @@ export async function POST(req: Request) {
         for (const id of ids) { tick[id] = { lat: [], errors: 0 }; window[id] = { start: startAt, end: deadline } }
         send({ type: "phase", engines: ids, seconds })
 
-        const worker = async (id: EngineId) => {
-          while (Date.now() < deadline) {
-            const q = randomQuery(id)
-            const s = Date.now()
-            try {
-              await q()
-              const ms = Date.now() - s
-              all[id].lat.push(ms); tick[id].lat.push(ms)
-            } catch (err) {
-              all[id].errors++; tick[id].errors++
-              lastError = err instanceof Error ? err.message : String(err)
-            }
+        const onBatch = (batches: Batch[]) => {
+          for (const b of batches) {
+            all[b.id].lat.push(...b.lat); tick[b.id].lat.push(...b.lat)
+            all[b.id].errors += b.errors; tick[b.id].errors += b.errors
+            if (b.lastError) lastError = b.lastError
           }
         }
 
@@ -106,14 +166,23 @@ export async function POST(req: Request) {
           send({ type: "tick", t, engines: snap })
         }, 1000)
 
-        await Promise.all(ids.flatMap((id) => Array.from({ length: users }, () => worker(id))))
-        clearInterval(timer)
-        for (const id of ids) window[id].end = Date.now()
+        try {
+          if (threads.length) await Promise.all(jobs.map((j, k) => ask(threads[k], { type: "go", runId, jobs: j, deadline }, "end", onBatch)))
+          else await runLoad(jobs[0], deadline, onBatch)
+        } finally {
+          clearInterval(timer)
+          for (const id of ids) window[id].end = Date.now()
+        }
       }
 
-      send({ type: "start", users, seconds, engines, mode: sequential ? "sequential" : "parallel" })
-      if (sequential) for (const id of engines) await runPhase([id])
-      else await runPhase(engines)
+      send({ type: "start", users, seconds, engines, mode: sequential ? "sequential" : "parallel", threads: threads.length || 1 })
+      try {
+        if (sequential) for (const id of engines) await runPhase([id])
+        else await runPhase(engines)
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err)
+        for (const id of engines) window[id] ??= { start: Date.now(), end: Date.now() }
+      }
 
       const summary: Record<string, unknown> = {}
       for (const id of engines) {
